@@ -8,6 +8,7 @@
 
 ### Enhancements
 
+- **`exsh rm` reads targets from stdin**: when no positional targets are given on a non-TTY stdin (or when `-` is passed as a target), `exsh rm` reads newline-separated `<nick>:<path>` targets from standard input (ignoring blank lines; empty input is a no-op), so `exsh find ... | exsh rm` works directly without `xargs` (#119)
 - **`exec` shell completion**: `exsh exec TARGET` and `exsh exec --resource` now tab-complete `nick:path` candidates (collections for `TARGET`; collections and documents for `--resource`, so tab can descend into subcollections), like every other remote-target command (#181)
 - **`exsh ping [nick]` / `exsh server status [nick]`**: check connectivity to a configured server, reporting its URL, version, and round-trip latency. Without a nick, every configured server is checked, one row each. Exits 1 on connection or auth failure (or when any server in the sweep fails), so scripts and CI can gate on it (#38)
 

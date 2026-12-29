@@ -62,7 +62,26 @@ section_T19_find() {
     assert_exit1 "T19.8 find without --query fails" \
         "${EXSH[@]}" find testcol:/
 
-    # Cleanup: remove the remaining fixture so it doesn't affect later runs.
-    assert_exit0 "T19.9 cleanup: rm find_b.xml" \
-        "${EXSH[@]}" rm testcol:/find_b.xml
+    # T19.9 — pipe find output directly into rm (and empty pipe is a no-op)
+    local code=0
+    _LAST_OUTPUT="$("${EXSH[@]}" find testcol:/ --query 'foo[@type="nonexistent"]' | "${EXSH[@]}" rm 2>&1)" || code=$?
+    if [[ $code -eq 0 ]]; then
+        ok "T19.9a empty find piped to rm is a no-op"
+    else
+        fail "T19.9a empty find piped to rm is a no-op (expected exit 0, got ${code})"
+    fi
+    assert_output "find_b.xml" \
+        "T19.9a find_b.xml still present after empty pipe" \
+        "${EXSH[@]}" ls testcol
+
+    code=0
+    _LAST_OUTPUT="$("${EXSH[@]}" find testcol:/ --query 'foo[@type="final"]' | "${EXSH[@]}" rm 2>&1)" || code=$?
+    if [[ $code -eq 0 ]]; then
+        ok "T19.9b find piped directly to rm deletes matching document"
+    else
+        fail "T19.9b find piped directly to rm (expected exit 0, got ${code})"
+    fi
+    assert_output_absent "find_b.xml" \
+        "T19.9b find_b.xml removed via find | rm pipeline" \
+        "${EXSH[@]}" ls testcol
 }
