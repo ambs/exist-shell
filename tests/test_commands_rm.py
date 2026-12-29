@@ -127,3 +127,75 @@ def test_rm_recursive_invalidates_cache_after_collection_delete(config_with_coll
         result = runner.invoke(app, ["rm", "-r", "-y", "myapp:/reports"])
     assert result.exit_code == 0
     mock_invalidate.assert_called_once_with("myapp")
+
+
+def test_rm_stdin_is_tty_delegates_to_sys_stdin(monkeypatch):
+    """Helper _stdin_is_tty reflects sys.stdin.isatty()."""
+    fake_stdin = MagicMock()
+    fake_stdin.isatty.return_value = True
+    monkeypatch.setattr(rm_module.sys, "stdin", fake_stdin)
+    assert rm_module._stdin_is_tty() is True
+
+
+def test_rm_no_args_on_tty_fails(config_with_collection, client_mock, runner):
+    """Rm with no targets on an interactive TTY exits with error."""
+    with patch.object(rm_module, "_stdin_is_tty", return_value=True):
+        result = runner.invoke(app, ["rm"])
+    assert result.exit_code == 1
+    assert "missing argument" in result.output.lower()
+    client_mock.delete_document.assert_not_called()
+
+
+def test_rm_reads_targets_from_non_tty_stdin(config_with_collection, client_mock, runner):
+    """Rm reads newline-separated targets from piped stdin and skips blank lines."""
+    result = runner.invoke(
+        app,
+        ["rm"],
+        input="myapp:/a.xml\n\n  myapp:/b.xml \r\n",
+    )
+    assert result.exit_code == 0
+    assert [call.args[0] for call in client_mock.delete_document.call_args_list] == [
+        "/db/myapp/a.xml",
+        "/db/myapp/b.xml",
+    ]
+
+
+def test_rm_empty_non_tty_stdin_is_noop(config_with_collection, client_mock, runner):
+    """Rm exits 0 without deleting anything when piped stdin is empty."""
+    result = runner.invoke(app, ["rm"], input="\n  \n")
+    assert result.exit_code == 0
+    client_mock.delete_document.assert_not_called()
+    client_mock.delete_collection.assert_not_called()
+
+
+def test_rm_dash_sentinel_reads_from_stdin_even_on_tty(config_with_collection, client_mock, runner):
+    """Explicit '-' sentinel reads targets from stdin and preserves argument order."""
+    with patch.object(rm_module, "_stdin_is_tty", return_value=True):
+        result = runner.invoke(
+            app,
+            ["rm", "myapp:/first.xml", "-", "-", "myapp:/last.xml"],
+            input="myapp:/mid1.xml\nmyapp:/mid2.xml\n",
+        )
+    assert result.exit_code == 0
+    assert [call.args[0] for call in client_mock.delete_document.call_args_list] == [
+        "/db/myapp/first.xml",
+        "/db/myapp/mid1.xml",
+        "/db/myapp/mid2.xml",
+        "/db/myapp/last.xml",
+    ]
+
+
+def test_rm_piped_collection_aborts_without_yes(config_with_collection, client_mock, runner):
+    """Piped collection target with --recursive but without --yes aborts on EOF confirmation."""
+    client_mock.is_collection.return_value = True
+    result = runner.invoke(app, ["rm", "--recursive"], input="myapp:/reports\n")
+    assert result.exit_code != 0
+    client_mock.delete_collection.assert_not_called()
+
+
+def test_rm_piped_collection_succeeds_with_recursive_yes(config_with_collection, client_mock, runner):
+    """Piped collection target is deleted when both --recursive and --yes are given."""
+    client_mock.is_collection.return_value = True
+    result = runner.invoke(app, ["rm", "--recursive", "--yes"], input="myapp:/reports\n")
+    assert result.exit_code == 0
+    client_mock.delete_collection.assert_called_once_with("/db/myapp/reports")

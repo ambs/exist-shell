@@ -181,10 +181,10 @@ EDITOR=nano exsh edit mydata:config.xml
 Delete one or more documents from an eXist collection.
 
 ```
-exsh rm [--recursive] [--yes] <nick>:<path>...
+exsh rm [--recursive] [--yes] [<nick>:<path>...]
 ```
 
-Multiple paths can be supplied in a single invocation. Deletion is permanent — there is no undo.
+Multiple paths can be supplied in a single invocation. When no positional targets are given and standard input is not a terminal (or when `-` is passed as a target), `rm` reads newline-separated `<nick>:<path>` targets from standard input (ignoring blank lines; an empty stream is a no-op). Deletion is permanent — there is no undo.
 
 A target that is itself a collection is refused by default (`Error: '<nick>:<path>' is a collection; use -r/--recursive to delete it and everything under it.`) rather than silently deleting the whole subtree. Pass `--recursive` to allow it; unless `--yes` is also given, `rm` first prompts for confirmation naming the collection being removed.
 
@@ -203,6 +203,9 @@ exsh rm mydata:reports/2025/old.xml
 
 # Delete multiple documents at once
 exsh rm mydata:reports/2025/a.xml mydata:reports/2025/b.xml
+
+# Pipe matching documents directly from find (or filter first with grep)
+exsh find mydata:reports --query 'foo[@type="draft"]' | exsh rm
 
 # Delete a whole collection (prompts for confirmation)
 exsh rm --recursive mydata:reports/2025
@@ -366,13 +369,14 @@ Locate documents whose content matches an XPath expression, and optionally delet
 exsh find <nick>[:<path>] --query <xpath> [--remove] [--yes]
 ```
 
-The expression given to `--query` is evaluated recursively under the target collection (equivalent to `collection(...)//(QUERY)`), and each matching document is printed as a `<nick>:<path>` target — the same format `rm` and every other command accepts. Because `rm` takes its targets as arguments (not from standard input), pipe `find` output through `xargs` to feed it into `rm`:
+The expression given to `--query` is evaluated recursively under the target collection (equivalent to `collection(...)//(QUERY)`), and each matching document is printed as a `<nick>:<path>` target — the same format `rm` and every other command accepts. Because `rm` reads newline-separated targets from standard input when piped (or when `-` is passed), `find` output can be piped straight into `rm` — optionally with shell filters in between:
 
 ```bash
-exsh find mydata:reports --query 'foo[@type="draft"]' | xargs -r exsh rm
+exsh find mydata:reports --query 'foo[@type="draft"]' | exsh rm
+exsh find mydata:reports --query 'foo[@type="draft"]' | grep '/2025/' | exsh rm
 ```
 
-Deleting matches directly with `--remove` is usually simpler; the pipe form is useful when you want to filter the list first.
+Deleting every match directly with `--remove` is usually simpler; the pipe form is useful when you want to inspect or filter the list first.
 
 Without `--remove`, `find` only lists matches — this is inherently a dry run. With `--remove`, matches are deleted as they're printed; unless `--yes` is also given, `find` first prompts for confirmation showing the number of matching documents. If a document reported by the search has already disappeared by the time it is deleted, `find` warns and continues, then exits non-zero.
 
